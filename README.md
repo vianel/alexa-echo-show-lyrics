@@ -25,9 +25,10 @@ including 2FA. Your password goes only to Amazon's own page, never to this
 script. You'll land on a page that looks broken: copy its address and paste
 it back into the script. The script then prints your token.
 
-This adds a device called "…'s Amazon Alexa" to your Amazon account. If you
-remove that device under Amazon → Manage Your Content and Devices, the
-token stops working.
+**Treat the token like a password.** It gives full access to your Alexa
+account (devices, history, settings), not just what's playing. It works by
+adding a device called "…'s Amazon Alexa" to your Amazon account. To revoke
+the token, remove that device under Amazon → Manage Your Content and Devices.
 
 Use the domain your account is registered on, which may differ from your
 country's store. If you're unsure, try `amazon.com`.
@@ -40,8 +41,11 @@ You can reuse its token from `<ha-config>/.storage/core.config_entries`, at
 IAM role):
 
 ```bash
-AMAZON_REFRESH_TOKEN=... AMAZON_DOMAIN=amazon.com ./deploy.sh
+read -rs AMAZON_REFRESH_TOKEN && export AMAZON_REFRESH_TOKEN   # paste the token, press Enter
+AMAZON_DOMAIN=amazon.com ./deploy.sh
 ```
+
+`read -rs` keeps the token out of your shell history and off the screen.
 
 `AMAZON_DOMAIN` is the domain your Amazon account is registered on, which
 may differ from your country's store. The script prints a URL with
@@ -72,6 +76,11 @@ AMAZON_REFRESH_TOKEN=... ACCESS_KEY=x python3 app.py serve   # http://localhost:
 - The refresh token is stored as a Lambda environment variable. Anyone with
   read access to your Lambda configuration can see it, so deploy to an AWS
   account only you control.
+- The page's URL is public; the access key (`?k=`) only protects `/now`, which
+  is read-only: it reveals what your Echo is playing and can't control
+  anything. Don't post the full URL with the key.
+- LRCLIB sees the titles of the songs you play, because the browser asks it
+  for their lyrics.
 - The lyrics come from [LRCLIB](https://lrclib.net), and some songs have no
   lyrics or no timing information.
 - The page tracks the playback position reported by Alexa, so lines can be

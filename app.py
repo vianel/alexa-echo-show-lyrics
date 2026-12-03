@@ -116,7 +116,8 @@ def handler(event, _context):
             return _resp(200, f.read(), "text/html; charset=utf-8")
     if path == "/now":
         key = (event.get("queryStringParameters") or {}).get("k", "")
-        if not hmac.compare_digest(key, os.environ["ACCESS_KEY"]):
+        expected = os.environ.get("ACCESS_KEY", "")
+        if not expected or not hmac.compare_digest(key.encode(), expected.encode()):
             return _resp(403, {"error": "bad key"})
         return _resp(200, now_playing())
     return _resp(404, {"error": "not found"})

@@ -113,7 +113,10 @@ def main():
     code = auth_code(input("3. Paste it here: "), domain)
     token = register(domain, serial, device_id, verifier, code)
     print(f"\nYour refresh token (keep it secret):\n\n{token}\n")
-    print(f"Deploy with:  AMAZON_REFRESH_TOKEN='{token}' AMAZON_DOMAIN={domain} ./deploy.sh")
+    print("It gives full access to your Alexa account: treat it like a password.")
+    print("Deploy without saving it in your shell history:\n")
+    print(f"  read -rs AMAZON_REFRESH_TOKEN && export AMAZON_REFRESH_TOKEN   # paste the token, press Enter")
+    print(f"  AMAZON_DOMAIN={domain} ./deploy.sh")
 
 
 if __name__ == "__main__":
