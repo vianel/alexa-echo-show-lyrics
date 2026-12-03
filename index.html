@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lyrics</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0d0d10; color: #f2f2f2;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+  #head { position: fixed; top: 0; left: 0; right: 0; padding: 14px 24px; font-size: 18px;
+    color: #9a9aa5; background: linear-gradient(#0d0d10 70%, transparent); z-index: 1; }
+  #head b { color: #f2f2f2; font-weight: 600; }
+  #lines { padding: 45vh 32px; transition: transform .45s ease; }
+  .l { font-size: 34px; line-height: 1.35; font-weight: 700; margin: 0 0 18px;
+    color: #f2f2f2; opacity: .28; transition: opacity .3s; }
+  .l.on { opacity: 1; }
+  .plain .l { font-size: 26px; opacity: .85; }
+  #msg { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-size: 28px; color: #9a9aa5; text-align: center; padding: 32px; }
+</style>
+</head>
+<body>
+<div id="head"></div>
+<div id="lines"></div>
+<div id="msg">Waiting for music…</div>
+<script>
+const qs = new URLSearchParams(location.search);
+const KEY = qs.get("k") || "";
+const OFFSET = parseFloat(qs.get("offset") || "0"); // seconds; + shows lines earlier
+const $ = (id) => document.getElementById(id);
+
+let track = null;     // {title, artist, duration}
+let lyrics = [];      // [{t, text}] for synced, or [{t:null, text}] for plain
+let anchor = null;    // {pos, at, playing}: position reported by the Echo and when we got it
+let shown = -1;
+
+function msg(text) { $("msg").textContent = text || ""; $("msg").style.display = text ? "flex" : "none"; }
+
+function parseLrc(lrc) {
+  const out = [];
+  for (const row of lrc.split("\n")) {
+    const m = row.match(/^\[(\d+):(\d+(?:\.\d+)?)\](.*)$/);
+    if (m) out.push({ t: +m[1] * 60 + +m[2], text: m[3].trim() || "♪" });
+  }
+  return out;
+}
+
+async function fetchLyrics(t) {
+  const base = "https://lrclib.net/api/";
+  const exact = new URLSearchParams({ artist_name: t.artist || "", track_name: t.title });
+  if (t.duration) exact.set("duration", t.duration);
+  let hit = null;
+  try {
+    const r = await fetch(base + "get?" + exact);
+    if (r.ok) hit = await r.json();
+  } catch {}
+  if (!hit || !(hit.syncedLyrics || hit.plainLyrics)) {
+    try {
+      const r = await fetch(base + "search?" + new URLSearchParams({ q: `${t.artist || ""} ${t.title}` }));
+      const list = r.ok ? await r.json() : [];
+      hit = list.find((x) => x.syncedLyrics) || list.find((x) => x.plainLyrics) || null;
+    } catch {}
+  }
+  if (hit && hit.syncedLyrics) return parseLrc(hit.syncedLyrics);
+  if (hit && hit.plainLyrics) return hit.plainLyrics.split("\n").map((text) => ({ t: null, text }));
+  return [];
+}
+
+function render() {
+  const box = $("lines");
+  box.className = lyrics.length && lyrics[0].t === null ? "plain" : "";
+  box.innerHTML = "";
+  box.style.transform = "translateY(0)";
+  for (const l of lyrics) {
+    const div = document.createElement("div");
+    div.className = "l";
+    div.textContent = l.text;
+    box.appendChild(div);
+  }
+  shown = -1;
+}
+
+async function poll() {
+  try {
+    const sent = performance.now();
+    const r = await fetch("now?k=" + encodeURIComponent(KEY), { cache: "no-store" });
+    if (r.status === 403) return msg("Wrong or missing key in the address (?k=…)");
+    const now = await r.json();
+    if (!now.title) { anchor = null; track = null; $("head").textContent = ""; $("lines").innerHTML = ""; return msg("Waiting for music…"); }
+    // the Echo's position was read mid-request: stamp it at the midpoint of the round trip
+    anchor = { pos: now.position || 0, at: (sent + performance.now()) / 2, playing: now.playing };
+    if (!track || track.title !== now.title || track.artist !== now.artist) {
+      track = now;
+      $("head").innerHTML = "";
+      $("head").append(Object.assign(document.createElement("b"), { textContent: now.title }), ` · ${now.artist || ""}`);
+      lyrics = []; render(); msg("Finding lyrics…");
+      lyrics = await fetchLyrics(now);
+      render();
+      msg(lyrics.length ? "" : "No lyrics found for this song");
+    }
+  } catch { /* network blip: keep extrapolating, next poll will fix it */ }
+}
+
+function tick() {
+  if (anchor && lyrics.length && lyrics[0].t !== null) {
+    const pos = anchor.pos + (anchor.playing ? (performance.now() - anchor.at) / 1000 : 0) + OFFSET;
+    let i = -1;
+    while (i + 1 < lyrics.length && lyrics[i + 1].t <= pos) i++;
+    if (i !== shown) {
+      const nodes = $("lines").children;
+      if (nodes[shown]) nodes[shown].classList.remove("on");
+      if (nodes[i]) {
+        nodes[i].classList.add("on");
+        // keep the current line where the first line started (~45% down the screen)
+        $("lines").style.transform = `translateY(${nodes[0].offsetTop - nodes[i].offsetTop}px)`;
+      }
+      shown = i;
+    }
+  }
+  requestAnimationFrame(tick);
+}
+
+// Keep the Echo Show screen on while the page is open (needs HTTPS, which Function URLs have).
+async function wake() { try { await navigator.wakeLock.request("screen"); } catch {} }
+document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && wake());
+
+wake();
+poll();
+setInterval(poll, 3000);
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
